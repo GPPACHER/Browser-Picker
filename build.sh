@@ -29,25 +29,32 @@ chmod +x "${APP_PATH}/Contents/Resources/picker.sh"
 swiftc -O -o "${APP_PATH}/Contents/MacOS/BrowserPicker" "${SCRIPT_DIR}/BrowserPicker.swift"
 chmod +x "${APP_PATH}/Contents/MacOS/BrowserPicker"
 
-# Ad-hoc sign the bundle so Gatekeeper allows it to run.
-codesign --force --deep --sign - "${APP_PATH}"
+# Hardened-runtime entitlements are required for the app to appear in the
+# System Settings default-browser list on macOS 15+.
+ENTITLEMENTS_PATH="${APP_PATH}/Contents/Resources/BrowserPicker.entitlements"
+cat > "${ENTITLEMENTS_PATH}" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+</dict>
+</plist>
+EOF
+
+# Ad-hoc sign the bundle with hardened runtime so Gatekeeper and the default
+# browser picker allow it.
+codesign --force --deep --sign - --entitlements "${ENTITLEMENTS_PATH}" --options runtime "${APP_PATH}"
 
 echo "==> Build complete."
 echo ""
 echo "Register with Launch Services:"
 echo "  /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister -f ${APP_PATH}"
 echo ""
-echo "Set as default browser with duti (install first: brew install duti):"
+echo "On macOS 15+ set BrowserPicker as the default browser via System Settings:"
+echo "  System Settings > General > Default web browser > BrowserPicker"
+echo ""
+echo "On older macOS you can also use duti (install first: brew install duti):"
 echo "  duti -s ${BUNDLE_ID} http"
 echo "  duti -s ${BUNDLE_ID} https"
-echo ""
-echo "Or set as default without duti:"
-echo "  swiftc -o /tmp/set_default_browser - <<'EOF'"
-echo "  import Foundation"
-echo "  import CoreServices"
-echo "  let bundleID = \"${BUNDLE_ID}\" as CFString"
-echo "  for scheme in [\"http\", \"https\"] {"
-echo "      LSSetDefaultHandlerForURLScheme(scheme as CFString, bundleID)"
-echo "  }"
-echo "  EOF"
-echo "  /tmp/set_default_browser"

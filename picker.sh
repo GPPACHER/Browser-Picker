@@ -52,7 +52,7 @@ fi
 
 # Show the native picker dialog.
 CHOICE=$(osascript <<EOF
-set browserList to {"Safari", "Firefox", "Mullvad Browser", "Other App..."}
+set browserList to {"Safari", "Firefox", "Zen", "Mullvad Browser", "➡️ Save to Obsidian", "Other App..."}
 set chosen to choose from list browserList ¬
     with title "Browser Picker" ¬
     with prompt "${PROMPT}" ¬
@@ -92,9 +92,23 @@ case "${CHOICE}" in
         open -b "org.mozilla.firefox" "${URL}" 2>/dev/null || open_in_app "Firefox" "${URL}"
         echo "[${TIMESTAMP}] OPENED browser=\"Firefox\" url=\"${URL}\" source_name=\"${SOURCE_NAME}\"" >> "${LOG_FILE}"
         ;;
+    "Zen")
+        open -b "app.zen-browser.zen" "${URL}" 2>/dev/null || open_in_app "Zen" "${URL}"
+        echo "[${TIMESTAMP}] OPENED browser=\"Zen\" url=\"${URL}\" source_name=\"${SOURCE_NAME}\"" >> "${LOG_FILE}"
+        ;;
     "Mullvad Browser")
         open_in_app "Mullvad Browser" "${URL}"
         echo "[${TIMESTAMP}] OPENED browser=\"Mullvad Browser\" url=\"${URL}\" source_name=\"${SOURCE_NAME}\"" >> "${LOG_FILE}"
+        ;;
+    "➡️ Save to Obsidian")
+        # Save URL to Obsidian redirects.md
+        VAULT_PATH="${HOME}/powerupmyAI"
+        REDIRECTS_FILE="${VAULT_PATH}/02-Areas/redirects.md"
+        TIMESTAMP_OBS=$(date '+%Y-%m-%d %H:%M:%S')
+        echo "- [${TIMESTAMP_OBS}] ${URL}" >> "${REDIRECTS_FILE}"
+        echo "[${TIMESTAMP}] REDIRECT_OBSIDIAN url=\"${URL}\" source_name=\"${SOURCE_NAME}\" saved_to=\"${REDIRECTS_FILE}\"" >> "${LOG_FILE}"
+        # Optionally open Obsidian
+        open -a "Obsidian" "obsidian://open?vault=powerupmyAI&file=02-Areas/redirects"
         ;;
     "Other App...")
         SELECTED_APP=$(osascript <<'APPLESCRIPT'

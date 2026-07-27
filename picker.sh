@@ -3,6 +3,7 @@
 # BrowserPicker picker script
 # Presents a native choose-from-list dialog showing the requested URL,
 # the originating application, and any detected redirect chain.
+# Automatically saves URLs to Obsidian redirects.md (last 20 entries).
 # Logs every request and outcome to ~/Library/Logs/BrowserPicker.log.
 
 URL="${1:-}"
@@ -15,7 +16,37 @@ mkdir -p "${LOG_DIR}"
 
 TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
 
-# Try to detect server-side redirects without downloading the body.
+# ============================================================================
+# AUTO-SAVE TO OBSIDIAN (like clipboard-to-obsidian.sh)
+# ============================================================================
+if [ -n "${URL}" ]; then
+    VAULT_PATH="${HOME}/powerupmyAI"
+    REDIRECTS_FILE="${VAULT_PATH}/02-Areas/redirects-last10.md"
+    MAX_ENTRIES=20
+    
+    # Ensure directory exists
+    mkdir -p "$(dirname "$REDIRECTS_FILE")"
+    
+    # Append entry with timestamp
+    echo "- [${TIMESTAMP}] ${URL}" >> "$REDIRECTS_FILE"
+    
+    # Keep only last MAX_ENTRIES entries (each entry is ~1 line)
+    if [ -f "$REDIRECTS_FILE" ]; then
+        tail -n "$MAX_ENTRIES" "$REDIRECTS_FILE" > "$REDIRECTS_FILE.tmp" && mv "$REDIRECTS_FILE.tmp" "$REDIRECTS_FILE"
+    fi
+    
+    # Add header if missing
+    if ! grep -q "# Redirects History" "$REDIRECTS_FILE" 2>/dev/null; then
+        { echo "# Redirects History"; echo ""; echo "Last 20 URLs from Browser Picker"; echo ""; cat "$REDIRECTS_FILE"; } > "$REDIRECTS_FILE.tmp" && mv "$REDIRECTS_FILE.tmp" "$REDIRECTS_FILE"
+    fi
+    
+    # Log the save
+    echo "[${TIMESTAMP}] AUTO_SAVED_OBSIDIAN url=\"${URL}\" source_name=\"${SOURCE_NAME}\" file=\"${REDIRECTS_FILE}\"" >> "${LOG_FILE}"
+fi
+
+# ============================================================================
+# DETECT REDIRECTS
+# ============================================================================
 REDIRECT_INFO=""
 if [ -n "${URL}" ]; then
     REDIRECT_CHAIN=$(curl --silent --show-error --location --head \
@@ -31,7 +62,7 @@ if [ -n "${URL}" ]; then
     fi
 fi
 
-# Log the incoming request (and any detected redirect chain).
+# Log the incoming request
 {
     echo -n "[${TIMESTAMP}] REQUEST url=\"${URL}\" source_name=\"${SOURCE_NAME}\" source_bundle=\"${SOURCE_BUNDLE}\""
     if [ -n "${REDIRECT_INFO}" ]; then
@@ -40,8 +71,9 @@ fi
     echo
 } >> "${LOG_FILE}"
 
-# Build the dialog prompt. AppleScript prompts cannot contain literal newlines,
-# so use pipe separators.
+# ============================================================================
+# SHOW DIALOG (browser options only)
+# ============================================================================
 PROMPT="From: ${SOURCE_NAME}"
 if [ -n "${URL}" ]; then
     PROMPT="${PROMPT} | URL: ${URL}"
@@ -50,9 +82,8 @@ if [ -n "${REDIRECT_INFO}" ]; then
     PROMPT="${PROMPT} | Redirects: ${REDIRECT_INFO}"
 fi
 
-# Show the native picker dialog.
 CHOICE=$(osascript <<EOF
-set browserList to {"Safari", "Firefox", "Zen", "Mullvad Browser", "➡️ Save to Obsidian", "Other App..."}
+set browserList to {"Safari", "Firefox", "Zen", "Mullvad Browser", "Other App..."}
 set chosen to choose from list browserList ¬
     with title "Browser Picker" ¬
     with prompt "${PROMPT}" ¬
@@ -72,7 +103,9 @@ if [ -z "${CHOICE}" ]; then
     exit 0
 fi
 
-# Helper to open a URL in an app, or just the app when no URL.
+# ============================================================================
+# OPEN IN SELECTED BROWSER
+# ============================================================================
 open_in_app() {
     local app_name="$1"
     local target_url="$2"
@@ -99,16 +132,6 @@ case "${CHOICE}" in
     "Mullvad Browser")
         open_in_app "Mullvad Browser" "${URL}"
         echo "[${TIMESTAMP}] OPENED browser=\"Mullvad Browser\" url=\"${URL}\" source_name=\"${SOURCE_NAME}\"" >> "${LOG_FILE}"
-        ;;
-    "➡️ Save to Obsidian")
-        # Save URL to Obsidian redirects.md
-        VAULT_PATH="${HOME}/powerupmyAI"
-        REDIRECTS_FILE="${VAULT_PATH}/02-Areas/redirects.md"
-        TIMESTAMP_OBS=$(date '+%Y-%m-%d %H:%M:%S')
-        echo "- [${TIMESTAMP_OBS}] ${URL}" >> "${REDIRECTS_FILE}"
-        echo "[${TIMESTAMP}] REDIRECT_OBSIDIAN url=\"${URL}\" source_name=\"${SOURCE_NAME}\" saved_to=\"${REDIRECTS_FILE}\"" >> "${LOG_FILE}"
-        # Optionally open Obsidian
-        open -a "Obsidian" "obsidian://open?vault=powerupmyAI&file=02-Areas/redirects"
         ;;
     "Other App...")
         SELECTED_APP=$(osascript <<'APPLESCRIPT'
